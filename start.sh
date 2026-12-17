@@ -21,7 +21,7 @@ candidates() {
     docker images --format '{{.Repository}}:{{.Tag}}' | grep 'sdk-epkg:' | awk -F: '{print $NF "\t" $0}' | sort -rV | cut -f2
     docker images --format '{{.Repository}}:{{.Tag}}' | grep -i 'epkg'
     docker images --filter 'label=org.opencontainers.image.title=epkg Build Environment' --format '{{.Repository}}:{{.Tag}}'
-  } | grep -v -e '^elux-theme-studio:' -e '<none>' | awk '!seen[$0]++'
+  } | grep -v -e '^uniconos-theme-studio:' -e '^elux-theme-studio:' -e '<none>' | awk '!seen[$0]++'
 }
 
 # EPKG_IMAGE from the environment, then from .env, then whatever is found.

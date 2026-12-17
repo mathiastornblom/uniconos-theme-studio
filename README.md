@@ -1,6 +1,6 @@
-# Theme Studio
+# UniconOS Theme Studio
 
-A local web tool for building UniconOS / eLux 7 branding packages. It runs anywhere Docker runs (Windows, macOS, Linux) and opens in a normal browser.
+A local web tool for building UniconOS 7 (formerly eLux) branding packages. It runs anywhere Docker runs (Windows, macOS, Linux) and opens in a normal browser.
 
 - Upload the theme images, then drag, zoom and frame each one at its exact output size.
 - Preview the desktop, start menu, login/welcome and boot screens (approximate, based on OS 7.2611). Neutral placeholders are shown where a slot is still empty.
@@ -175,9 +175,9 @@ A new package or branding starts with the images of the OS default theme (`app/d
 | Desktop background | desktopBackgroundImage.jpg | 3840×2160 JPEG, crop | unicon_default ships 4000×2100 |
 | Product image | productImage.png | 660×660 PNG, contain | Citrix guide says 330×330; unicon_default ships 660×660 |
 | Brand image | brandImage.png | 342×64 PNG, contain | Guide: 32 px high. unicon_default is 171×32 |
-| Welcome background | welcomeBackgroundImage.png | 1920×1080 PNG, crop | Only with `welcomeBackgroundLayout` leftImage/fullImage (eLux 2611+) |
+| Welcome background | welcomeBackgroundImage.png | 1920×1080 PNG, crop | Only with `welcomeBackgroundLayout` leftImage/fullImage (UniconOS 2611+) |
 
-Sources: the Citrix eLux theming guides (2611, 2603 LTSR CU1), the `elux_theme` FPM from the 7.2507 container.
+Sources: the Citrix UniconOS theming guides (2611, 2603 LTSR CU1), the `elux_theme` FPM from the 7.2507 container.
 
 ## Not verified yet
 

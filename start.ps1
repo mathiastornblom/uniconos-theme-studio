@@ -26,7 +26,7 @@ function Get-Candidates {
   $sortKey = { [regex]::Replace(($_ -split ':')[-1], '\d+', { param($m) $m.Value.PadLeft(8, '0') }) }
   $official = @($all | Where-Object { $_ -match 'sdk-epkg:' } | Sort-Object $sortKey -Descending)
   $named = @($all | Where-Object { $_ -match 'epkg' })
-  ($official + $named + $label) | Where-Object { $_ -and $_ -notmatch '^elux-theme-studio:' -and $_ -notmatch '<none>' } | Select-Object -Unique
+  ($official + $named + $label) | Where-Object { $_ -and $_ -notmatch '^(uniconos|elux)-theme-studio:' -and $_ -notmatch '<none>' } | Select-Object -Unique
 }
 
 $envLines = @()
