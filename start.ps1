@@ -48,6 +48,10 @@ if (-not $image) {
   }
 }
 
+if (-not $image) {
+  docker info *> $null
+  if ($LASTEXITCODE -ne 0) { Write-Host 'Docker stopped answering. Restart it and try again. Nothing was changed.'; exit 1 }
+}
 if ($image) {
   Write-Host "epkg SDK:    $image ($version)"
 } else {
@@ -79,4 +83,11 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 $port = $env:STUDIO_PORT
 if (-not $port) { $port = $envLines | Where-Object { $_ -match '^STUDIO_PORT=' } | ForEach-Object { $_ -replace '^STUDIO_PORT=', '' } | Select-Object -Last 1 }
 if (-not $port) { $port = '8484' }
-Write-Host "Theme Studio is running on http://localhost:$port"
+$url = "http://localhost:$port"
+# Reading the projects also proves that Docker can read the data folder.
+$ok = $false
+foreach ($i in 1..10) {
+  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$url/api/projects" | Out-Null; $ok = $true; break } catch { Start-Sleep -Seconds 1 }
+}
+if (-not $ok) { Write-Host "The studio was started but can't read its data folder. Restart Docker and run start.cmd again."; exit 1 }
+Write-Host "Theme Studio is running on $url"

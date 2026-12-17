@@ -38,6 +38,9 @@ if [ -z "$image" ]; then
   done < <(candidates)
 fi
 
+if [ -z "$image" ] && ! docker info >/dev/null 2>&1; then
+  echo "Docker stopped answering. Restart it and try again. Nothing was changed."; exit 1
+fi
 if [ -n "$image" ]; then
   echo "epkg SDK:    $image ($version)"
 else
@@ -62,4 +65,14 @@ unset EPKG_IMAGE
 
 docker compose up -d --build || exit 1
 port="${STUDIO_PORT:-$(sed -n 's/^STUDIO_PORT=//p' .env | tail -n 1)}"
-echo "Theme Studio is running on http://localhost:${port:-8484}"
+url="http://localhost:${port:-8484}"
+# Reading the projects also proves that Docker can read the data folder.
+if command -v curl >/dev/null 2>&1; then
+  ok=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -fs -m 5 -o /dev/null "$url/api/projects"; then ok=1; break; fi
+    sleep 1
+  done
+  [ -n "$ok" ] || { echo "The studio was started but can't read its data folder. Restart Docker and run ./start.sh again."; exit 1; }
+fi
+echo "Theme Studio is running on $url"

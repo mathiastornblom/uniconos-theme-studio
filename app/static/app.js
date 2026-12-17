@@ -1036,10 +1036,16 @@ setMode(document.documentElement.dataset.theme || "system");
 window.addEventListener("beforeunload", () => saveProject.flush());
 
 (async function boot() {
+  // The page itself can load while Docker's file sharing hangs; say so instead of staying blank.
+  const problem = (title) => { $("#startProblemTitle").textContent = title; $("#startProblem").classList.remove("hidden"); };
+  const slow = setTimeout(() => problem("The studio can't read its data folder."), 8000);
   try {
     await checkEpkg();
     await refreshProjects();
+    $("#startProblem").classList.add("hidden");
   } catch (e) {
-    toast("Cannot reach the studio service: " + e.message, "error");
+    problem("The studio service doesn't answer.");
+    console.error(e);
   }
+  clearTimeout(slow);
 })();
