@@ -1,3 +1,4 @@
+name: uniconos-theme-studio
 services:
   studio:
     build:
@@ -5,7 +6,7 @@ services:
       args:
         EPKG_IMAGE: ${EPKG_IMAGE:-ubuntu:22.04}  # set in .env by start.sh / start.cmd
       pull: false
-    image: elux-theme-studio:local
+    image: uniconos-theme-studio:local
     platform: linux/amd64
     ports:
       - "127.0.0.1:${STUDIO_PORT:-8484}:8484"

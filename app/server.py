@@ -164,7 +164,7 @@ def sdk_images():
     official = sorted((n for n in names if "sdk-epkg:" in n), reverse=True,
                       key=lambda n: [int(x) for x in re.findall(r"\d+", n.rsplit(":", 1)[1])])
     found = dict.fromkeys(official + [n for n in names if "epkg" in n.lower()] + labelled)
-    return [n for n in found if not n.startswith("elux-theme-studio:") and "<none>" not in n]
+    return [n for n in found if not n.startswith(("uniconos-theme-studio:", "elux-theme-studio:")) and "<none>" not in n]
 
 
 _epkg = {}

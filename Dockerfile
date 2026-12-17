@@ -10,7 +10,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY app /opt/elux-theme-studio
+COPY app /opt/uniconos-theme-studio
 ENV STUDIO_HOST=0.0.0.0 \
     STUDIO_PORT=8484 \
     STUDIO_DATA=/data \
@@ -19,6 +19,6 @@ ENV STUDIO_HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8484
-WORKDIR /opt/elux-theme-studio
+WORKDIR /opt/uniconos-theme-studio
 ENTRYPOINT []
 CMD ["python3", "server.py"]
