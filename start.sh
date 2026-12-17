@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Theme Studio start script for macOS and Linux.
+# Finds a UniconOS epkg SDK image in Docker, checks that epkg runs, and starts the studio on top of it.
+# Without an SDK image the studio still starts, but it cannot build packages.
+#   ./start.sh           check and start
+#   ./start.sh --check   only check
+set -u
+cd "$(dirname "$0")" || exit 1
+
+command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Get it from https://docs.docker.com/get-docker/"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is installed but not running. Start Docker and try again."; exit 1; }
+
+# Prints the epkg version if epkg runs in the image, otherwise fails.
+epkg_version() {
+  docker run --rm --pull never --network none --platform linux/amd64 "$1" epkg --epkgversion 2>/dev/null | head -n 1 | grep -i epkg
+}
+
+# Local images that may hold epkg: official SDK names first (newest tag first), then renamed or custom ones.
+candidates() {
+  {
+    docker images --format '{{.Repository}}:{{.Tag}}' | grep 'sdk-epkg:' | awk -F: '{print $NF "\t" $0}' | sort -rV | cut -f2
+    docker images --format '{{.Repository}}:{{.Tag}}' | grep -i 'epkg'
+    docker images --filter 'label=org.opencontainers.image.title=epkg Build Environment' --format '{{.Repository}}:{{.Tag}}'
+  } | grep -v -e '^elux-theme-studio:' -e '<none>' | awk '!seen[$0]++'
+}
+
+# EPKG_IMAGE from the environment, then from .env, then whatever is found.
+wanted="${EPKG_IMAGE:-}"
+[ -z "$wanted" ] && [ -f .env ] && wanted="$(sed -n 's/^EPKG_IMAGE=//p' .env | tail -n 1 | tr -d '\r')"
+
+image="" version=""
+if [ -n "$wanted" ]; then
+  if version="$(epkg_version "$wanted")"; then image="$wanted"; else echo "epkg does not run in $wanted, looking for another image."; fi
+fi
+if [ -z "$image" ]; then
+  while IFS= read -r c; do
+    if version="$(epkg_version "$c" </dev/null)"; then image="$c"; break; fi
+  done < <(candidates)
+fi
+
+if [ -n "$image" ]; then
+  echo "epkg SDK:    $image ($version)"
+else
+  echo "epkg SDK:    not found. You can design and preview, but not build packages."
+  echo "             See \"Install the epkg SDK\" in README.md, then run ./start.sh again."
+fi
+
+# The alias is for using epkg by hand. The studio does not need it.
+if "${SHELL:-/bin/sh}" -ic 'alias epkg || command -v epkg' >/dev/null 2>&1 </dev/null; then
+  echo "epkg alias:  found"
+else
+  echo "epkg alias:  not found (optional, see README.md)"
+fi
+
+[ "${1:-}" = "--check" ] && { [ -n "$image" ]; exit; }
+
+# Remember the image, so that a plain "docker compose up -d --build" uses it too.
+touch .env
+{ grep -v '^EPKG_IMAGE=' .env; [ -n "$image" ] && echo "EPKG_IMAGE=$image"; } > .env.tmp
+mv .env.tmp .env
+unset EPKG_IMAGE
+
+docker compose up -d --build || exit 1
+port="${STUDIO_PORT:-$(sed -n 's/^STUDIO_PORT=//p' .env | tail -n 1)}"
+echo "Theme Studio is running on http://localhost:${port:-8484}"

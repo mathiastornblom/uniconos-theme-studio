@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme Studio</title>
+<script>
+  // Apply the saved colour mode before the first paint ("system" = no attribute)
+  try { const m = localStorage.getItem("theme"); if (m === "light" || m === "dark") document.documentElement.dataset.theme = m; } catch {}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Theme Studio</div>
+  <select id="projectSelect" aria-label="Package"></select>
+  <button id="newProjectBtn" class="ghost">New package</button>
+  <label class="filebtn ghost" title="Open a .theme.zip file">Import…<input id="openProject" type="file" accept=".zip,application/zip" hidden></label>
+  <a id="saveProjectBtn" class="button ghost" href="#" title="Save this package with its settings and images as a .theme.zip file">Export…</a>
+  <span class="spacer"></span>
+  <span id="saveState" class="muted"></span>
+  <span id="modeBadge" class="badge"></span>
+  <div class="modesWrap"><div class="modes" id="themeMode" role="group" aria-label="Colour mode">
+    <button data-mode="light" title="Light" aria-label="Light" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
+    <button data-mode="dark" title="Dark" aria-label="Dark" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
+    <button data-mode="system" title="Same as the system" aria-label="Same as the system" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg></button>
+  </div></div>
+</header>
+
+<main id="app" class="layout hidden">
+  <aside class="sidebar">
+    <section class="card">
+      <h2>Package</h2>
+      <label>Package name
+        <span class="prefixed"><span class="prefix">custom_</span><input id="pkgName" spellcheck="false" placeholder="acme"></span>
+      </label>
+      <div class="row2">
+        <label>Version <input id="pkgVersion" placeholder="1.0.0"></label>
+        <label>OS version <input id="pkgMajor" placeholder="7.2609.0"></label>
+      </div>
+      <label>Summary <input id="pkgSummary"></label>
+      <label>Description <textarea id="pkgDescription" rows="2"></textarea></label>
+      <details>
+        <summary>More</summary>
+        <label>Vendor / copyright <input id="pkgVendor" placeholder="SDK default"></label>
+      </details>
+      <div class="btnrow cardEnd">
+        <button id="deleteProjectBtn" class="ghost danger">Delete package…</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Brandings <span class="muted small">one is active</span></h2>
+      <ul id="brandingList" class="blist"></ul>
+      <div class="btnrow">
+        <button id="addBrandingBtn">Add</button>
+        <button id="dupBrandingBtn">Duplicate</button>
+      </div>
+      <p class="hint">All brandings ship in the same package. The active one is preselected in the image; an admin can switch to another without a rebuild.</p>
+    </section>
+  </aside>
+
+  <section class="main">
+    <div class="card brandingHead">
+      <label>Branding name <input id="bKey" spellcheck="false" placeholder="blue">
+        <small id="bDerived" class="derived"></small>
+      </label>
+      <label>Accent colour
+        <span class="colorpair"><input id="bAccent" type="color"><input id="bAccentHex" spellcheck="false" size="8"></span>
+      </label>
+      <label>Welcome screen layout
+        <select id="bLayout">
+          <option value="none">Standard login</option>
+          <option value="leftImage">Image on the left half</option>
+          <option value="fullImage">Full-screen image</option>
+        </select>
+      </label>
+    </div>
+
+    <nav class="tabs" id="mainTabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="images" class="active" aria-selected="true" aria-controls="tab-images">Images</button>
+      <button role="tab" data-tab="preview" aria-selected="false" aria-controls="tab-preview" tabindex="-1">Preview</button>
+      <button role="tab" data-tab="build" aria-selected="false" aria-controls="tab-build" tabindex="-1">Build</button>
+    </nav>
+
+    <div id="tab-images" class="tab" role="tabpanel">
+      <nav class="slotTabs" id="slotTabs" role="tablist" aria-label="Images"></nav>
+      <div class="editorWrap">
+        <div class="stageCol">
+          <div id="stage" class="stage">
+            <canvas id="stageCanvas" tabindex="0" aria-label="Image position. Drag or use the arrow keys to move it, Shift moves 10 pixels, plus and minus zoom."></canvas>
+            <div id="dropHint" class="dropHint">Drop an image here or <label class="link">choose a file<input id="fileInput" type="file" accept="image/*" hidden></label></div>
+          </div>
+          <div class="zoomRow">
+            <button id="zoomOut" class="ghost" title="Zoom out" aria-label="Zoom out">−</button>
+            <input id="zoomSlider" type="range" min="-300" max="300" step="1" aria-label="Zoom">
+            <button id="zoomIn" class="ghost" title="Zoom in" aria-label="Zoom in">+</button>
+            <span id="zoomLabel" class="muted small"></span>
+          </div>
+          <p id="stageMsg" class="stageMsg" role="status"></p>
+        </div>
+        <div class="card controls">
+          <h3 id="slotTitle"></h3>
+          <p id="slotHelp" class="hint"></p>
+          <div class="btnrow">
+            <label class="filebtn">Upload…<input id="fileInput2" type="file" accept="image/*" hidden></label>
+            <button id="removeImg" class="ghost danger">Remove</button>
+          </div>
+          <div class="btnrow">
+            <button id="fitBtn" title="Whole image visible">Fit</button>
+            <button id="fillBtn" title="Cover the whole frame">Fill</button>
+            <button id="centerBtn" title="Move the image to the centre">Centre</button>
+            <button id="actualBtn" title="1 source pixel = 1 output pixel">1:1</button>
+          </div>
+          <label>Output size (px)
+            <span class="sizepair"><input id="outW" type="number" min="16" max="8192"> × <input id="outH" type="number" min="16" max="8192"></span>
+          </label>
+          <label>Preset <select id="sizePreset"></select></label>
+          <div class="row2">
+            <label>File type
+              <select id="outFormat"><option value="png">PNG</option><option value="jpg">JPEG</option></select>
+            </label>
+            <label>Scaling on device
+              <select id="outScaling"><option value="crop">Crop to fill</option><option value="contain">Fit inside</option></select>
+            </label>
+          </div>
+          <label class="inline"><input id="bgTransparent" type="checkbox"> Transparent background</label>
+          <label>Background <input id="bgColor" type="color"></label>
+          <div id="slotInfo" class="info"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-preview" class="tab hidden" role="tabpanel">
+      <div class="previewBar">
+        <div class="seg" id="screenSeg" role="group" aria-label="Screen">
+          <button data-screen="desktop" class="active" aria-pressed="true">Desktop</button>
+          <button data-screen="start" aria-pressed="false">Start menu</button>
+          <button data-screen="login" aria-pressed="false">Login / welcome</button>
+          <button data-screen="boot" aria-pressed="false">Boot</button>
+        </div>
+        <label class="inline">Screen <select id="previewRes">
+          <option value="1920x1080">1920×1080</option>
+          <option value="2560x1440">2560×1440</option>
+          <option value="3840x2160">3840×2160</option>
+          <option value="1366x768">1366×768</option>
+          <option value="1280x1024">1280×1024 (5:4)</option>
+          <option value="1920x1200">1920×1200 (16:10)</option>
+        </select></label>
+        <label class="inline" id="infoRow" title="Optional on the device. Only changes this preview."><input id="infoToggle" type="checkbox" checked> Show info</label>
+        <span class="muted small">Approximate preview. <span id="previewNote"></span></span>
+      </div>
+      <div class="previewOuter"><div id="previewScreen" class="screen"></div></div>
+    </div>
+
+    <div id="tab-build" class="tab hidden" role="tabpanel">
+      <div class="card">
+        <h3>Package contents</h3>
+        <pre id="layoutTree" class="tree"></pre>
+        <div id="validation"></div>
+        <div id="noEpkg" class="notice hidden">
+          <strong>Packages can't be built yet: the epkg SDK was not found.</strong>
+          <ol>
+            <li>Request the epkg Docker image from Citrix (<a href="https://www.citrix.com/downloads/Elux-Download-Pages/Elux-Scout-Tool/eLux_packaging_tool_epkg.html" target="_blank" rel="noopener">download page</a>).</li>
+            <li>Load it into Docker: <code>docker load -i &lt;file&gt;</code></li>
+            <li>Run <code>./start.sh</code> (macOS, Linux) or <code>start.cmd</code> (Windows) again, then reload this page.</li>
+          </ol>
+          You can still design, preview and export the project, or download the sources under Advanced and build them elsewhere.
+        </div>
+        <div class="btnrow">
+          <button id="buildBtn" class="primary big">Build &amp; save package</button>
+          <span id="buildState" class="badge" aria-live="polite"></span>
+        </div>
+        <div id="packageOut"></div>
+        <details id="logBox">
+          <summary>Build log</summary>
+          <pre id="buildLog" class="log"></pre>
+        </details>
+      </div>
+      <details class="card advanced">
+        <summary>Advanced</summary>
+        <label>Release type
+          <select id="releaseType">
+            <option value="release">Release (raises the release number)</option>
+            <option value="test">Test build (~testing in the file names)</option>
+          </select>
+        </label>
+        <p class="hint">Packages are built unsigned. To let the customer build with the SDK themselves, give them the epkg sources:</p>
+        <a id="srcZip" class="button ghost" href="#">Download elux/ and input/ folders (.zip)</a>
+      </details>
+    </div>
+  </section>
+</main>
+
+<div id="empty" class="emptyState hidden">
+  <h1>Theme Studio</h1>
+  <p>Build branding packages: several brandings in one package, one active.</p>
+  <button id="firstProjectBtn" class="primary">Create a package</button>
+</div>
+
+<dialog id="nameDialog" aria-labelledby="dlgTitle">
+  <form method="dialog">
+    <h2 id="dlgTitle"></h2>
+    <label id="dlgPkgRow">Package name
+      <span class="prefixed"><span class="prefix">custom_</span><input id="dlgPkg" spellcheck="false" autocomplete="off" placeholder="acme"></span>
+    </label>
+    <label><span id="dlgKeyLabel"></span>
+      <input id="dlgKey" spellcheck="false" autocomplete="off" placeholder="blue">
+    </label>
+    <p id="dlgResult" class="hint"></p>
+    <div class="btnrow end">
+      <button type="button" id="dlgCancel" class="ghost">Cancel</button>
+      <button type="submit" id="dlgOk" class="primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDialog" aria-labelledby="cfTitle" aria-describedby="cfText">
+  <form method="dialog">
+    <h2 id="cfTitle"></h2>
+    <p id="cfText" class="cfText"></p>
+    <div class="btnrow end">
+      <button type="submit" value="" class="ghost" autofocus>Cancel</button>
+      <button type="submit" value="ok" id="cfOk" class="primary danger"></button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toastMsg"></span></div>
+<script src="app.js"></script>
+</body>
+</html>

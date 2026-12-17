@@ -1,0 +1,7 @@
+{
+  "name": "unicon_default",
+  "accentColor": "#154EC7",
+  "desktopBackgroundImage": {"type": "jpg", "scaling": "crop"},
+  "productImage": {"type": "png", "scaling": "contain"},
+  "brandImage": {"type": "png", "scaling": "contain"}
+}

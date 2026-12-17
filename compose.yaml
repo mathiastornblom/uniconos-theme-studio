@@ -1,0 +1,16 @@
+services:
+  studio:
+    build:
+      context: .
+      args:
+        EPKG_IMAGE: ${EPKG_IMAGE:-ubuntu:22.04}  # set in .env by start.sh / start.cmd
+      pull: false
+    image: elux-theme-studio:local
+    platform: linux/amd64
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8484}:8484"
+    volumes:
+      - ./data:/data
+      # Optional: your own signing key/cert for epkg
+      # - ./epkg-settings/settings.ini:/etc/epkg/settings.ini:ro
+    restart: unless-stopped
