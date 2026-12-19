@@ -8,8 +8,14 @@ Package layout (one EPM, several brandings, exactly one active):
                                    postInst activates it, postUninst falls back
                                    to the system default theme.
 
-The FPMs conflict with each other, so only one can be installed. The active
-branding is preselected (installoption=1), the rest are off (0).
+Who sets the active theme is a project setting (themeOwner):
+
+  package  The FPMs conflict with each other, so only one can be installed.
+           The active branding is preselected (installoption=1), the rest are
+           off (0). Its postInst writes [Layout] CurrentTheme to terminal.ini.
+  scout    Every FPM is preselected and only installs its theme folder: no
+           install scripts, no conflicts, terminal.ini is never touched.
+           Scout picks the theme per OU with [Layout] CurrentTheme=<theme>.
 """
 
 import configparser
@@ -26,6 +32,10 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 DEFAULT_VENDOR = "%CITRIX%"  # epkg macro, used when the vendor field is empty
 EPM_PREFIX = "custom_"
 CATEGORY = "Miscellanious"  # sic: spelling used by Citrix/Unicon packages
+OWNERS = ("package", "scout")
+SYSTEM_THEMES = ("unicon_default",)  # shipped with the OS in /usr/share/elux/themes
+SIZE_WARN = 5 * 1024 * 1024  # per branding; soft limit, never blocks a build
+SCOUT_THEME_DIR = "/setup/elux/themes"  # where Scout's file transfer puts themes
 
 SLOT_FILES = {
     "desktopBackgroundImage": "desktopBackgroundImage",
@@ -63,6 +73,8 @@ def validate(project):
     if not pkg.get("version"):
         errors.append("Package version is empty.")
     brandings = project.get("brandings", [])
+    if project.get("themeOwner", "package") not in OWNERS:
+        errors.append("Choose who sets the active theme: this package or Scout.")
     if not brandings:
         errors.append("Add at least one branding.")
     seen = set()
@@ -73,6 +85,10 @@ def validate(project):
             errors.append(f"Branding '{label}': name must start with a lowercase letter and use only a-z, 0-9 and _.")
         if t in seen:
             errors.append(f"Branding name '{t}' is used twice.")
+        theme = f"{pkg.get('name', '')}_{t}"
+        if theme in SYSTEM_THEMES:
+            errors.append(f"Branding '{label}': the theme folder {theme} would replace the UniconOS default theme. "
+                          "Pick another package or branding name.")
         seen.add(t)
         if not re.match(r"^#[0-9A-Fa-f]{6}$", b.get("accentColor", "")):
             errors.append(f"Branding '{label}': accent colour must look like #RRGGBB.")
@@ -82,12 +98,32 @@ def validate(project):
                 errors.append(f"Branding '{label}': {req} has no image yet.")
         if b.get("welcomeBackgroundLayout", "none") != "none" and not slots.get("welcomeBackgroundImage", {}).get("rendered"):
             errors.append(f"Branding '{label}': welcome layout needs a welcomeBackgroundImage.")
-    if brandings and not any(b.get("id") == project.get("activeBrandingId") for b in brandings):
+    if (owner(project) == "package" and brandings
+            and not any(b.get("id") == project.get("activeBrandingId") for b in brandings)):
         errors.append("Pick which branding is active.")
     return errors
 
 
+def warnings(project, project_dir):
+    """Things worth a second look that never block a build."""
+    out = []
+    for b in project.get("brandings", []):
+        size = branding_size(project, project_dir, b)
+        if size > SIZE_WARN:
+            out.append(f"Branding '{b.get('key')}' is {mb(size)} (the UniconOS default theme is about 1.8 MB). "
+                       "Every device downloads it, and large images can make the login screen appear more slowly. "
+                       f"Try to stay under {mb(SIZE_WARN)}, for example with a smaller desktop background image.")
+    return out
+
+
+def mb(n):
+    return f"{n / 1024 / 1024:.1f} MB"
+
+
 # --------------------------------------------------------------------------- helpers
+
+def owner(project):
+    return "scout" if project.get("themeOwner") == "scout" else "package"
 
 def epm_name(project):
     return EPM_PREFIX + project["package"]["name"]
@@ -116,6 +152,39 @@ def theme_config(project, b):
         cfg["welcomeBackgroundImage"] = {"type": w.get("format", "png"), "scaling": w.get("scaling", "crop")}
         cfg["welcomeBackgroundLayout"] = layout
     return cfg
+
+
+def config_json(project, b):
+    cfg = theme_config(project, b)
+    # Same compact style as unicon_default/config.json
+    rows = [f"  {json.dumps(k)}: {json.dumps(v, separators=(', ', ': '))}" for k, v in cfg.items()]
+    return ("{\n" + ",\n".join(rows) + "\n}\n").encode()
+
+
+def theme_files(project, project_dir, b, strict=True):
+    """The files of one theme folder: [(file name, bytes or source path)]."""
+    cfg = theme_config(project, b) if strict else {}
+    files = [("config.json", config_json(project, b))] if strict else []
+    for key in SLOT_FILES:
+        s = b.get("slots", {}).get(key, {})
+        if strict and key not in cfg:
+            continue
+        if not strict and (not s.get("rendered") or (key == "welcomeBackgroundImage"
+                                                      and b.get("welcomeBackgroundLayout", "none") == "none")):
+            continue
+        fmt = s.get("format", "png")
+        src = os.path.join(project_dir, "render", b["id"], f"{key}.{fmt}")
+        if not os.path.isfile(src):
+            if strict:
+                raise PackageError(f"Rendered image missing: {theme_name(project, b)}/{key}.{fmt}")
+            continue
+        files.append((f"{key}.{fmt}", src))
+    return files
+
+
+def branding_size(project, project_dir, b):
+    """Bytes in the theme folder on the device (images plus a small config.json)."""
+    return sum(os.path.getsize(src) for _, src in theme_files(project, project_dir, b, strict=False)) + 300
 
 
 def read_existing_releases(ebkepm_path):
@@ -242,19 +311,12 @@ def write_workspace(project, project_dir):
         theme = theme_name(project, b)
         tdir = os.path.join(input_dir, fpms[b["id"]], "usr", "share", "elux", "themes", theme)
         os.makedirs(tdir, exist_ok=True)
-        cfg = theme_config(project, b)
-        with open(os.path.join(tdir, "config.json"), "w", encoding="utf-8", newline="\n") as fh:
-            # Same compact style as unicon_default/config.json
-            rows = [f"  {json.dumps(k)}: {json.dumps(v, separators=(', ', ': '))}" for k, v in cfg.items()]
-            fh.write("{\n" + ",\n".join(rows) + "\n}\n")
-        for key in SLOT_FILES:
-            if key not in cfg:
-                continue
-            fmt = cfg[key]["type"]
-            src = os.path.join(project_dir, "render", b["id"], f"{key}.{fmt}")
-            if not os.path.isfile(src):
-                raise PackageError(f"Rendered image missing: {theme}/{key}.{fmt}")
-            shutil.copyfile(src, os.path.join(tdir, f"{key}.{fmt}"))
+        for fname, data in theme_files(project, project_dir, b):
+            if isinstance(data, bytes):
+                with open(os.path.join(tdir, fname), "wb") as fh:
+                    fh.write(data)
+            else:
+                shutil.copyfile(data, os.path.join(tdir, fname))
 
     # elux/ meta files
     with open(os.path.join(elux_dir, "control"), "w") as fh:
@@ -265,7 +327,8 @@ def write_workspace(project, project_dir):
     with open(os.path.join(elux_dir, "variables"), "w") as fh:
         fh.write("")
 
-    for b in project["brandings"]:
+    scout = owner(project) == "scout"
+    for b in project["brandings"] if not scout else []:  # Scout mode: no install scripts
         name = fpms[b["id"]]
         theme = theme_name(project, b)
         for suffix, body in ((".postInst", activate_script(theme)),
@@ -294,13 +357,18 @@ def write_workspace(project, project_dir):
         name = fpms[b["id"]]
         theme = theme_name(project, b)
         others = "|".join(n for n in all_fpms if n != name)
-        active = b["id"] == project["activeBrandingId"]
-        out.append(ini_section(f"FPM{i}", FPM_KEYS, dict(fpm_common,
-            conflicts=others, corrupts="elux_theme",
-            description=f"Installs and activates the theme {theme}. Select only one branding.",
-            installoption="1" if active else "0", name=name,
-            release=releases.get(name, "0"), requires="elux_desktop", sort=str(i),
-            summary=f"Branding {b['key']}" + (" (default)" if active else ""))))
+        if scout:
+            # Theme files only. Scout activates one with [Layout] CurrentTheme.
+            fields = dict(conflicts="", corrupts="", installoption="1",
+                          description=f"Installs the theme {theme}. Activate it in Scout with [Layout] CurrentTheme={theme}.",
+                          summary=f"Branding {b['key']}")
+        else:
+            active = b["id"] == project["activeBrandingId"]
+            fields = dict(conflicts=others, corrupts="elux_theme", installoption="1" if active else "0",
+                          description=f"Installs and activates the theme {theme}. Select only one branding.",
+                          summary=f"Branding {b['key']}" + (" (default)" if active else ""))
+        out.append(ini_section(f"FPM{i}", FPM_KEYS, dict(fpm_common, **fields,
+            name=name, release=releases.get(name, "0"), requires="elux_desktop", sort=str(i))))
 
     with open(os.path.join(input_dir, "ebkepm"), "w", newline="\n") as fh:
         fh.write("\n".join(out))
@@ -421,6 +489,87 @@ def list_artifacts(ws):
                 if f.endswith((".epm", ".fpm", ".sig", ".zip")):
                     found.append(os.path.relpath(os.path.join(dirpath, f), ws).replace(os.sep, "/"))
     return found
+
+
+# --------------------------------------------------------------------------- Scout bundle
+
+def scout_entries(project):
+    """Text that tells a Scout admin what to configure, for the bundle and the Build tab."""
+    pkg_mode = owner(project) == "package"
+    lines = [
+        f"Scout setup for {epm_name(project)}",
+        "=" * (16 + len(epm_name(project))),
+        "",
+        "Two ways to get a theme onto devices:",
+        "",
+        "A. Install the package. Its themes land in /usr/share/elux/themes/.",
+        ("   This package activates its active branding itself. A CurrentTheme entry in\n"
+         "   Scout overrides that, so leave it out unless you want to switch themes there.")
+        if pkg_mode else
+        ("   The package only installs the theme files. Activate one theme per OU with\n"
+         "   the Advanced file entry from step 2 below."),
+        "",
+        "B. No package: transfer the theme files with Scout (folders in this zip).",
+        "",
+        "1. Files to transfer (only for B). Upload each file and set its destination:",
+        "",
+    ]
+    for b in project["brandings"]:
+        theme = theme_name(project, b)
+        lines.append(f"   Branding {b['key']}:")
+        for fname in theme_file_names(b):
+            lines.append(f"     themes/{theme}/{fname}  ->  {SCOUT_THEME_DIR}/{theme}/{fname}")
+        lines.append("")
+    lines += [
+        ("2. Activate one theme with an Advanced file entry (needed for B; for A only to override"
+         " the package):" if pkg_mode else "2. Activate one theme with an Advanced file entry (needed for A and B):"),
+        "",
+        "   File:    /setup/terminal.ini",
+        "   Section: Layout",
+        "   Entry:   CurrentTheme",
+        "   Value:   one of",
+    ]
+    lines += [f"            {theme_name(project, b)}" for b in project["brandings"]]
+    lines += [
+        "",
+        "   As ini text:",
+    ]
+    lines += [f"     [Layout] CurrentTheme={theme_name(project, b)}" for b in project["brandings"]]
+    lines += [
+        "",
+        "Reboot the devices after the files arrive and again after changing CurrentTheme.",
+        "To go back to the standard look, set CurrentTheme=unicon_default.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def theme_file_names(b):
+    names = ["config.json"]
+    for key in SLOT_FILES:
+        if key == "welcomeBackgroundImage" and b.get("welcomeBackgroundLayout", "none") == "none":
+            continue
+        names.append(f"{key}.{b.get('slots', {}).get(key, {}).get('format', 'png')}")
+    return names
+
+
+def scout_bundle(project, project_dir):
+    """Zip: themes/<theme>/<files> per branding plus SCOUT-SETUP.txt."""
+    errors = validate(project)
+    if errors:
+        raise PackageError("\n".join(errors))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SCOUT-SETUP.txt", scout_entries(project).replace("\n", "\r\n"))
+        for b in project["brandings"]:
+            theme = theme_name(project, b)
+            for fname, data in theme_files(project, project_dir, b):
+                arc = f"themes/{theme}/{fname}"
+                if isinstance(data, bytes):
+                    zf.writestr(arc, data)
+                else:
+                    zf.write(data, arc)
+    return buf.getvalue()
 
 
 def zip_dir(path, include=None):

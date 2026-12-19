@@ -5,7 +5,8 @@ A local web tool for building UniconOS 7 (formerly eLux) branding packages. It r
 - Upload the theme images, then drag, zoom and frame each one at its exact output size.
 - Preview the desktop, start menu, login/welcome and boot screens (approximate, based on OS 7.2611). Neutral placeholders are shown where a slot is still empty.
 - Light, dark or system colour mode, with the switch at the top right.
-- Keep several brandings in one package, with exactly one active.
+- Keep several brandings in one package. Choose whether the package or Scout sets the active one.
+- **Download Scout bundle** gives each branding's theme files plus a `SCOUT-SETUP.txt` with the Scout entries, for rolling a theme out without a package.
 - **Export…** saves the package as a `custom_<name>.theme.zip` you can keep in any local folder; **Import…** opens it again.
 - **Build & save package** runs `epkg` Build + Install `--createZip` in the container and saves the package zip, ready to import in ELIAS.
 - **Advanced** offers the generated `elux/` and `input/` folders, so a customer can build with the epkg SDK themselves.
@@ -139,7 +140,30 @@ You type only two names. Everything else is derived:
 
 The EPM category is always `Miscellanious`. An empty vendor field becomes the SDK macro `%CITRIX%`.
 
-## What gets built
+A branding whose theme folder would be `unicon_default` (package `unicon`, branding `default`) is refused, because it would replace the OS default theme.
+
+## Who sets the active theme
+
+A package setting, **Active theme set by**, decides who writes `[Layout] CurrentTheme`, so the package and Scout don't fight over it.
+
+| | This package (default) | Scout |
+|---|---|---|
+| FPMs | conflict with each other, one preselected | all preselected, no conflicts |
+| Install scripts | postInst activates, postUninst falls back to `unicon_default` | none: terminal.ini is never touched |
+| Active theme | the preselected branding | `unicon_default` until Scout sets one |
+| Switching | select another FPM in ELIAS | change one Advanced file entry per OU |
+
+In package mode a `CurrentTheme` entry in Scout still overrides the package; the Build tab says so. In Scout mode the Build tab lists the entry for each branding (file `/setup/terminal.ini`, section `Layout`, entry `CurrentTheme`, value `<name>_<branding>`), with a Copy button.
+
+### Scout bundle
+
+**Download Scout bundle** (Build tab) works without the SDK. The zip holds `themes/<name>_<branding>/` for each branding and `SCOUT-SETUP.txt`, which lists every file with its destination under `/setup/elux/themes/<name>_<branding>/` and the `CurrentTheme` entry, as in the Citrix theming guide.
+
+### Size
+
+The Build tab shows each branding's size. Above 5 MB it warns (it never blocks a build): every device downloads the theme, and large images can make the login screen appear more slowly. `unicon_default` is about 1.8 MB.
+
+## What gets built (package mode)
 
 ```
 custom_<name>                 EPM
@@ -183,6 +207,7 @@ Sources: the Citrix UniconOS theming guides (2611, 2603 LTSR CU1), the `elux_the
 
 - How ELIAS shows `installoption=1` for an optional FPM (expected: preselected but can be deselected).
 - Installing on a device and switching between branding FPMs.
+- Scout mode: whether the boot splash follows a theme that Scout activates (the package no longer copies it to `/boot/theme/`).
 
 ## License
 
