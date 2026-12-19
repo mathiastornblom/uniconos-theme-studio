@@ -38,6 +38,13 @@
         <label>Version <input id="pkgVersion" placeholder="1.0.0"></label>
         <label>OS version <input id="pkgMajor" placeholder="7.2609.0"></label>
       </div>
+      <label>Active theme set by
+        <select id="pkgOwner">
+          <option value="package">This package</option>
+          <option value="scout">Scout</option>
+        </select>
+      </label>
+      <p id="ownerHint" class="hint"></p>
       <label>Summary <input id="pkgSummary"></label>
       <label>Description <textarea id="pkgDescription" rows="2"></textarea></label>
       <details>
@@ -50,13 +57,13 @@
     </section>
 
     <section class="card">
-      <h2>Brandings <span class="muted small">one is active</span></h2>
+      <h2>Brandings <span id="brandingsSub" class="muted small">one is active</span></h2>
       <ul id="brandingList" class="blist"></ul>
       <div class="btnrow">
         <button id="addBrandingBtn">Add</button>
         <button id="dupBrandingBtn">Duplicate</button>
       </div>
-      <p class="hint">All brandings ship in the same package. The active one is preselected in the image; an admin can switch to another without a rebuild.</p>
+      <p id="brandingsHint" class="hint"></p>
     </section>
   </aside>
 
@@ -158,6 +165,7 @@
         <h3>Package contents</h3>
         <pre id="layoutTree" class="tree"></pre>
         <div id="validation"></div>
+        <ul id="warnings" class="warnings"></ul>
         <div id="noEpkg" class="notice hidden">
           <strong>Packages can't be built yet: the epkg SDK was not found.</strong>
           <ol>
@@ -176,6 +184,12 @@
           <summary>Build log</summary>
           <pre id="buildLog" class="log"></pre>
         </details>
+      </div>
+      <div class="card">
+        <h3>Scout</h3>
+        <div id="scoutInfo"></div>
+        <p class="hint">To skip the package, transfer the theme files with Scout instead. The bundle holds each branding's files and a SCOUT-SETUP.txt with every Advanced file entry and destination folder.</p>
+        <a id="scoutZip" class="button ghost" href="#">Download Scout bundle (.zip)</a>
       </div>
       <details class="card advanced">
         <summary>Advanced</summary>

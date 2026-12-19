@@ -179,8 +179,10 @@ function askNames({ title, ok, keyLabel, pkg }) {
     const name = isNew ? pkgIn.value : pkg, k = keyIn.value;
     const taken = !isNew && state.project.brandings.some((b) => b.key === k);
     const bad = [name, k].some((v) => v && !/^[a-z]/.test(v));
-    $("#dlgOk").disabled = !name || !k || taken || bad;
+    const system = SYSTEM_THEMES.includes(`${name}_${k}`);
+    $("#dlgOk").disabled = !name || !k || taken || bad || system;
     $("#dlgResult").textContent = bad ? "Names must start with a letter." : taken ? `There is already a branding called ${k}.`
+      : system ? `${name}_${k} is the UniconOS default theme. Pick another name.`
       : name && k ? `Package custom_${name}, FPM custom_${name}_${k}, theme folder ${name}_${k}`
       : "Lowercase letters, digits and _.";
   };
@@ -228,11 +230,32 @@ const PKG_FIELDS = { pkgName: "name", pkgVersion: "version", pkgMajor: "majorVer
   pkgDescription: "description", pkgVendor: "vendor" };
 const cleanName = (v) => v.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^custom_/, "");
 const themeOf = (b) => `${state.project.package.name}_${b.key}`;
+const SYSTEM_THEMES = ["unicon_default"]; // ship with the OS, a branding must not replace them
+const scoutOwns = () => state.project?.themeOwner === "scout";
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 const fpmOf = (b) => `custom_${state.project.package.name}_${b.key}`;
 
 function fillPackageForm() {
   for (const [id, k] of Object.entries(PKG_FIELDS)) $("#" + id).value = state.project.package[k] || "";
+  $("#pkgOwner").value = scoutOwns() ? "scout" : "package";
+  renderOwnerHints();
 }
+
+function renderOwnerHints() {
+  const scout = scoutOwns();
+  $("#ownerHint").textContent = scout
+    ? "The package only installs the theme files and never changes terminal.ini. Pick the theme per OU in Scout; the Build tab lists the entry to add."
+    : "Installing the package activates the active branding. A CurrentTheme entry in Scout overrides it.";
+  $("#brandingsSub").textContent = scout ? "Scout picks one" : "one is active";
+  $("#brandingsHint").textContent = scout
+    ? "All brandings ship in the same package and are all installed. UniconOS keeps its default theme until Scout sets CurrentTheme to one of them."
+    : "All brandings ship in the same package. The active one is preselected in the image; an admin can switch to another without a rebuild.";
+}
+$("#pkgOwner").onchange = (e) => {
+  state.project.themeOwner = e.target.value;
+  renderOwnerHints();
+  changed();
+};
 for (const [id, k] of Object.entries(PKG_FIELDS)) {
   document.addEventListener("input", (e) => {
     if (e.target.id !== id || !state.project) return;
@@ -254,11 +277,11 @@ function renderSidebar() {
   if (o) o.textContent = `custom_${pr.package.name} (${plural(pr.brandings.length, "branding")})`;
   const html = pr.brandings.map((b) => {
     const thumb = state.renderUrls.get(key(b.id, "productImage"));
-    const active = b.id === pr.activeBrandingId;
+    const active = !scoutOwns() && b.id === pr.activeBrandingId;
     return `<li class="${b.id === state.brandingId ? "sel" : ""} ${active ? "active" : ""}" data-id="${b.id}">
       <span class="swatch" style="background:${esc(b.accentColor)}">${thumb ? `<img src="${thumb}" decoding="sync">` : ""}</span>
       <span class="bname"><b>${esc(b.key)}</b><small>${esc(themeOf(b))}</small></span>
-      <button class="ghost act" data-activate="${b.id}" aria-pressed="${active}" title="${active ? "Preselected when the package is installed" : "Preselect this branding when the package is installed"}">${active ? "Active" : "Make active"}</button>
+      ${scoutOwns() ? "" : `<button class="ghost act" data-activate="${b.id}" aria-pressed="${active}" title="${active ? "Preselected when the package is installed" : "Preselect this branding when the package is installed"}">${active ? "Active" : "Make active"}</button>`}
       <button class="ghost icon danger" title="Delete branding" aria-label="Delete branding ${esc(b.key)}" data-del="${b.id}">✕</button>
     </li>`;
   }).join("");
@@ -322,7 +345,9 @@ async function selectBranding(id) {
 
 function updateDerived() {
   const b = branding();
-  if (b) $("#bDerived").textContent = `Theme ${themeOf(b)} · FPM ${fpmOf(b)}`;
+  if (b) $("#bDerived").textContent = SYSTEM_THEMES.includes(themeOf(b))
+    ? `${themeOf(b)} is the UniconOS default theme. Pick another name.`
+    : `Theme ${themeOf(b)} · FPM ${fpmOf(b)}`;
 }
 $("#bKey").oninput = (e) => {
   const v = cleanName(e.target.value);
@@ -906,28 +931,64 @@ async function renderBuildTab() {
   if (!pr) return;
   if (!epkgReady()) await checkEpkg().catch(() => {});
   const epm = "custom_" + (pr.package.name || "?");
+  const scout = scoutOwns();
   const lines = [`${epm}   EPM ${pr.package.version || "?"}`];
+  let check = { errors: [], warnings: [], sizes: {} };
+  try {
+    await saveProject.flush();
+    check = await api(`projects/${pr.id}/validate`);
+  } catch (e) { /* ignore */ }
   pr.brandings.forEach((b, i) => {
     const last = i === pr.brandings.length - 1;
     const need = SLOTS.filter((s) => s !== "welcomeBackgroundImage" || b.welcomeBackgroundLayout !== "none");
     const have = need.filter((s) => b.slots[s].rendered);
     const std = have.filter((s) => b.slots[s].source?.default).length;
     const images = have.length === need.length ? `config.json + ${plural(need.length, "image")}${std ? ` (${std} UniconOS default)` : ""}` : `${have.length} of ${need.length} images uploaded`;
-    lines.push(`${last ? "└─" : "├─"} ${fpmOf(b)}   FPM, ${b.id === pr.activeBrandingId ? "active (preselected)" : "optional"}`);
-    lines.push(`${last ? " " : "│"}  └─ /usr/share/elux/themes/${themeOf(b)}/   ${images}`);
+    const size = check.sizes?.[b.id] ? `, ${mb(check.sizes[b.id])}` : "";
+    const role = scout ? "files only, Scout activates" : b.id === pr.activeBrandingId ? "active (preselected)" : "optional";
+    lines.push(`${last ? "└─" : "├─"} ${fpmOf(b)}   FPM, ${role}`);
+    lines.push(`${last ? " " : "│"}  └─ /usr/share/elux/themes/${themeOf(b)}/   ${images}${size}`);
   });
   $("#layoutTree").textContent = lines.join("\n");
   $("#srcZip").href = `/api/projects/${pr.id}/download/source.zip`;
-  try {
-    await saveProject.flush();
-    const { errors } = await api(`projects/${pr.id}/validate`);
-    $("#validation").innerHTML = errors.length
-      ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`
-      : epkgReady() ? `<p class="ok">Ready to build.</p>` : "";
-    $("#buildBtn").disabled = errors.length > 0 || !epkgReady();
-  } catch (e) { /* ignore */ }
+  const { errors = [], warnings = [] } = check;
+  $("#validation").innerHTML = errors.length
+    ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`
+    : epkgReady() ? `<p class="ok">Ready to build.</p>` : "";
+  $("#warnings").innerHTML = warnings.map((w) => `<li>${esc(w)}</li>`).join("");
+  $("#buildBtn").disabled = errors.length > 0 || !epkgReady();
+  renderScoutInfo(errors.length > 0);
   pollBuild();
 }
+
+function renderScoutInfo(blocked) {
+  const pr = state.project;
+  const lines = pr.brandings.map((b) => `<li><code>[Layout] CurrentTheme=${esc(themeOf(b))}</code>
+    <button type="button" class="ghost" data-copy="${esc(themeOf(b))}" title="Copy the entry for branding ${esc(b.key)}">Copy</button></li>`).join("");
+  $("#scoutInfo").innerHTML = scoutOwns()
+    ? `<p class="hint">The package installs every branding and leaves the active theme alone. In Scout, add an Advanced file entry to the OU: file <b>/setup/terminal.ini</b>, section <b>Layout</b>, entry <b>CurrentTheme</b>, with one of these values. Reboot the devices afterwards.</p>
+       <ul class="scoutLines">${lines}</ul>`
+    : `<p class="hint">This package activates <b>${esc(themeOf(pr.brandings.find((b) => b.id === pr.activeBrandingId) || pr.brandings[0]))}</b> itself. A CurrentTheme entry in Scout overrides it, so check that the OU has none, or switch to “Active theme set by: Scout” in the package settings.</p>`;
+  const a = $("#scoutZip");
+  a.href = `/api/projects/${pr.id}/download/scout.zip`;
+  a.classList.toggle("disabled", blocked);
+  a.setAttribute("aria-disabled", blocked);
+  a.title = blocked ? "Fix the problems above first" : "";
+}
+$("#scoutInfo").addEventListener("click", async (e) => {
+  const v = e.target.dataset?.copy;
+  if (!v) return;
+  try { await navigator.clipboard.writeText(`[Layout]\nCurrentTheme=${v}`); toast("Copied"); }
+  catch { toast("Could not copy. Select the text instead.", "error"); }
+});
+$("#scoutZip").addEventListener("click", async (e) => {
+  e.preventDefault();
+  if (e.currentTarget.classList.contains("disabled")) return toast("Fix the problems listed under Package contents first.", "error");
+  const url = e.currentTarget.href;
+  await flushRenders();
+  await saveProject.flush();
+  location.href = url;
+});
 
 $("#buildBtn").onclick = async () => {
   await flushRenders();

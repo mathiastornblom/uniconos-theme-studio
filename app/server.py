@@ -104,6 +104,8 @@ def migrate(pr):
     pkg = pr.setdefault("package", {})
     pkg["name"] = clean_name(pkg.get("name"), "branding")
     pkg.pop("category", None)
+    if pr.get("themeOwner") not in packager.OWNERS:
+        pr["themeOwner"] = "package"  # what every project did before the setting existed
     if pkg.get("vendor") == packager.DEFAULT_VENDOR:
         pkg["vendor"] = ""  # empty = default, filled in when packaging
     for b in pr.get("brandings", []):
@@ -195,7 +197,7 @@ class ApiError(Exception):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "ThemeStudio/1.0"
+    server_version = "ThemeStudio/1.1"
 
     def log_message(self, fmt, *args):  # quieter console
         if "/api/" in (args[0] if args else ""):
@@ -307,6 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "description": "Provides theme assets for customer branding"},
                     "brandings": [b],
                     "activeBrandingId": b["id"],
+                    "themeOwner": "package",
                     "created": time.time(),
                 }
                 add_default_images(project_dir(pid), b)
@@ -333,7 +336,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json({"ok": True})
 
                 if rest == ["validate"] and method == "GET":
-                    return self.send_json({"errors": packager.validate(load_project(pid))})
+                    pr = load_project(pid)
+                    return self.send_json({
+                        "errors": packager.validate(pr),
+                        "warnings": packager.warnings(pr, pdir),
+                        "sizes": {b["id"]: packager.branding_size(pr, pdir, b) for b in pr.get("brandings", [])},
+                        "sizeWarn": packager.SIZE_WARN,
+                    })
 
                 if rest == ["brandings"] and method == "POST":
                     body = self.read_json()
@@ -444,6 +453,11 @@ class Handler(BaseHTTPRequestHandler):
                     ws = packager.write_workspace(pr, pdir)
                 data = packager.zip_dir(ws, lambda r: r.split("/")[0] in ("input", "elux") or r == ".gitignore")
                 return self.send_bytes(data, "application/zip", f"{packager.epm_name(pr)}-epkg-source.zip")
+            if rest == ["download", "scout.zip"] and method == "GET":
+                pr = load_project(pid)
+                with lock_for(pid):
+                    data = packager.scout_bundle(pr, pdir)
+                return self.send_bytes(data, "application/zip", f"{packager.epm_name(pr)}-scout.zip")
             if rest == ["export"] and method == "GET":
                 pr = load_project(pid)
                 with lock_for(pid):
