@@ -8,11 +8,36 @@ set -u
 cd "$(dirname "$0")" || exit 1
 
 command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Get it from https://docs.docker.com/get-docker/"; exit 1; }
-docker info >/dev/null 2>&1 || { echo "Docker is installed but not running. Start Docker and try again."; exit 1; }
 
-# Prints the epkg version if epkg runs in the image, otherwise fails.
+# Docker can accept a command and never answer. Runs a command for at most $limit seconds; returns 124 if it had to be stopped.
+limit=30
+limited() {
+  "$@" </dev/null 2>/dev/null &
+  local pid=$! end=$((SECONDS + limit))
+  while kill -0 "$pid" 2>/dev/null; do
+    [ "$SECONDS" -ge "$end" ] && { kill -9 "$pid"; wait "$pid"; return 124; } 2>/dev/null
+    sleep 0.2
+  done
+  wait "$pid"
+}
+stalled() {
+  echo "Docker is running but did not answer within $limit seconds. Restart Docker and run ./start.sh again. Nothing was changed."
+  exit 1
+}
+
+limited docker info >/dev/null
+case $? in
+  0) ;;
+  124) stalled ;;
+  *) echo "Docker is installed but not running. Start Docker and try again."; exit 1 ;;
+esac
+
+# Prints the epkg version if epkg runs in the image, otherwise fails (124: Docker did not answer).
 epkg_version() {
-  docker run --rm --pull never --network none --platform linux/amd64 "$1" epkg --epkgversion 2>/dev/null | head -n 1 | grep -i epkg
+  local out
+  out="$(limited docker run --rm --pull never --network none --platform linux/amd64 "$1" epkg --epkgversion)"
+  [ $? -eq 124 ] && return 124
+  printf '%s\n' "$out" | head -n 1 | grep -i epkg
 }
 
 # Local images that may hold epkg: official SDK names first (newest tag first), then renamed or custom ones.
@@ -30,11 +55,22 @@ wanted="${EPKG_IMAGE:-}"
 
 image="" version=""
 if [ -n "$wanted" ]; then
-  if version="$(epkg_version "$wanted")"; then image="$wanted"; else echo "epkg does not run in $wanted, looking for another image."; fi
+  echo "Checking epkg in $wanted ..."
+  version="$(epkg_version "$wanted")"
+  case $? in
+    0) image="$wanted" ;;
+    124) stalled ;;
+    *) echo "epkg does not run in $wanted, looking for another image." ;;
+  esac
 fi
 if [ -z "$image" ]; then
   while IFS= read -r c; do
-    if version="$(epkg_version "$c" </dev/null)"; then image="$c"; break; fi
+    echo "Checking epkg in $c ..."
+    version="$(epkg_version "$c")"
+    case $? in
+      0) image="$c"; break ;;
+      124) stalled ;;
+    esac
   done < <(candidates)
 fi
 
