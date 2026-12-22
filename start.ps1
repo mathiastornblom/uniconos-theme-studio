@@ -10,13 +10,30 @@ Set-Location $PSScriptRoot
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   Write-Host 'Docker is not installed. Get it from https://docs.docker.com/get-docker/'; exit 1
 }
-docker info *> $null
-if ($LASTEXITCODE -ne 0) { Write-Host 'Docker is installed but not running. Start Docker and try again.'; exit 1 }
+
+# Docker can accept a command and never answer. Runs docker for at most $limit seconds and stops the script if it had to give up.
+$limit = 30
+function Invoke-Docker([string[]]$Arguments) {
+  $out = [IO.Path]::GetTempFileName(); $err = [IO.Path]::GetTempFileName()
+  try {
+    $p = Start-Process docker -ArgumentList $Arguments -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $null = $p.Handle  # Windows PowerShell 5.1 loses the exit code without this
+    if (-not $p.WaitForExit($limit * 1000)) {
+      $p.Kill(); $p.WaitForExit()
+      Write-Host "Docker is running but did not answer within $limit seconds. Restart Docker and run start.cmd again. Nothing was changed."
+      exit 1
+    }
+    [pscustomobject]@{ ExitCode = $p.ExitCode; Output = @(Get-Content $out) }
+  } finally { Remove-Item $out, $err -ErrorAction SilentlyContinue }
+}
+
+if ((Invoke-Docker 'info').ExitCode -ne 0) { Write-Host 'Docker is installed but not running. Start Docker and try again.'; exit 1 }
 
 # Returns the epkg version if epkg runs in the image, otherwise nothing.
 function Get-EpkgVersion([string]$Image) {
-  $out = docker run --rm --pull never --network none --platform linux/amd64 $Image epkg --epkgversion 2>$null
-  if ($LASTEXITCODE -eq 0) { $out | Where-Object { $_ -match 'epkg' } | Select-Object -First 1 }
+  Write-Host "Checking epkg in $Image ..."
+  $r = Invoke-Docker @('run', '--rm', '--pull', 'never', '--network', 'none', '--platform', 'linux/amd64', $Image, 'epkg', '--epkgversion')
+  if ($r.ExitCode -eq 0) { $r.Output | Where-Object { $_ -match 'epkg' } | Select-Object -First 1 }
 }
 
 # Local images that may hold epkg: official SDK names first (newest tag first), then renamed or custom ones.
